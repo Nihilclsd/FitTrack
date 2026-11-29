@@ -1,0 +1,6 @@
+# Настройки VS Code
+.vscode/
+
+# Байт-код Python (кэш)
+__pycache__/
+*.py[cod]
