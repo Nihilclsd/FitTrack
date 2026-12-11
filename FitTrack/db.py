@@ -69,5 +69,30 @@ class Database:
     def delete_workout(self, workout_id):
         """Удаляет тренировку по ID"""
         self.db.workouts.delete_one({"_id": ObjectId(workout_id)})
+
+    def get_profile(self):
+        """Возвращает данные профиля (если нет, создает пустой)"""
+        profile = self.db.profile.find_one()
+        if not profile:
+            profile = {
+                "name": "Пользователь",
+                "weight": 70.0,
+                "target_calories": 500,
+                "target_pulse": 120
+            }
+            self.db.profile.insert_one(profile)
+        return profile
+
+    def update_profile(self, name, weight, target_calories, target_pulse):
+        """Обновляет данные профиля"""
+        self.db.profile.update_one(
+            {}, 
+            {"$set": {
+                "name": name,
+                "weight": weight,
+                "target_calories": target_calories,
+                "target_pulse": target_pulse
+            }}
+        )    
 # Создаем глобальный объект базы для использования в других файлах
 db = Database()

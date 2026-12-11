@@ -15,7 +15,37 @@ class FitTrackApp:
         self.root.title("FitTrack - Дневник тренировок")
         self.root.geometry("1100x750")
 
+        self.profile_frame = ttk.LabelFrame(root, text="Профиль пользователя")
+        self.profile_frame.pack(fill="x", padx=10, pady=5)
+
+        profile = db.get_profile()
+
+        ttk.Label(self.profile_frame, text="Имя:").pack(side="left", padx=5)
+        self.prof_name = ttk.Entry(self.profile_frame, width=15)
+        self.prof_name.insert(0, profile.get("name", ""))
+        self.prof_name.pack(side="left", padx=5)
+
+        ttk.Label(self.profile_frame, text="Вес (кг):").pack(side="left", padx=5)
+        self.prof_weight = ttk.Entry(self.profile_frame, width=8)
+        self.prof_weight.insert(0, profile.get("weight", ""))
+        self.prof_weight.pack(side="left", padx=5)
+
+        ttk.Label(self.profile_frame, text="Цель (ккал):").pack(side="left", padx=5)
+        self.prof_cal = ttk.Entry(self.profile_frame, width=8)
+        self.prof_cal.insert(0, profile.get("target_calories", ""))
+        self.prof_cal.pack(side="left", padx=5)
+
+        ttk.Label(self.profile_frame, text="Цель (пульс):").pack(side="left", padx=5)
+        self.prof_pulse = ttk.Entry(self.profile_frame, width=8)
+        self.prof_pulse.insert(0, profile.get("target_pulse", ""))
+        self.prof_pulse.pack(side="left", padx=5)
+
+        ttk.Button(self.profile_frame, text="Сохранить профиль", command=self.save_profile).pack(side="left", padx=15)
+
+        self.initial_profile = db.get_profile()
+
         self.notebook = ttk.Notebook(root)
+        self.notebook.bind("<<NotebookTabChanged>>", self.on_tab_change)
         self.notebook.pack(pady=10, expand=True, fill="both")
 
         # --- ВКЛАДКА 1: ДОБАВЛЕНИЕ ---
@@ -35,6 +65,8 @@ class FitTrackApp:
 
         # АВТОЗАГРУЗКА ИСТОРИИ ПРИ СТАРТЕ
         self.refresh_history()
+        # Привязка к закрытию окна
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
 
     # ================= ВКЛАДКА ДОБАВЛЕНИЯ =================
     def setup_add_tab(self):
@@ -48,38 +80,24 @@ class FitTrackApp:
 
         ttk.Label(header_frame, text="Тип тренировки:").grid(row=0, column=2, padx=15, pady=10, sticky="e")
         self.type_combobox = ttk.Combobox(header_frame, values=ALLOWED_WORKOUT_TYPES, width=20, state="readonly")
-        # По умолчанию выберем "Силовая"
         self.type_combobox.set("Силовая")
         self.type_combobox.grid(row=0, column=3, padx=5, pady=10, sticky="w")
+        self.type_combobox.bind("<<ComboboxSelected>>", self.on_type_change) # Привязка к смене типа!
 
         ttk.Label(header_frame, text="Заметки:").grid(row=0, column=4, padx=15, pady=10, sticky="e")
         self.notes_entry = ttk.Entry(header_frame, width=40)
         self.notes_entry.grid(row=0, column=5, padx=5, pady=10, sticky="w")
 
-        ex_frame = ttk.LabelFrame(self.frame_add, text="Добавить упражнение")
-        ex_frame.pack(pady=10, fill="x", padx=20)
+        # --- ДИНАМИЧЕСКАЯ ПАНЕЛЬ ДОБАВЛЕНИЯ ---
+        self.dynamic_frame = ttk.LabelFrame(self.frame_add, text="Добавить упражнение")
+        self.dynamic_frame.pack(pady=10, fill="x", padx=20)
+        
+        # Вызываем функцию отрисовки полей для первого типа (Силовая)
+        self.render_fields_for_type("Силовая")
 
-        ttk.Label(ex_frame, text="Упражнение:").grid(row=0, column=0, padx=5, pady=10)
-        self.exercise_combobox = ttk.Combobox(ex_frame, values=db.get_exercise_names(), width=25)
-        self.exercise_combobox.grid(row=0, column=1, padx=5, pady=10)
-
-        ttk.Label(ex_frame, text="Вес (кг):").grid(row=0, column=2, padx=5)
-        self.weight_entry = ttk.Entry(ex_frame, width=8)
-        self.weight_entry.grid(row=0, column=3, padx=5)
-
-        ttk.Label(ex_frame, text="Кол-во подходов:").grid(row=0, column=4, padx=5)
-        self.sets_entry = ttk.Entry(ex_frame, width=8)
-        self.sets_entry.grid(row=0, column=5, padx=5)
-
-        ttk.Label(ex_frame, text="Повторы:").grid(row=0, column=6, padx=5)
-        self.reps_entry = ttk.Entry(ex_frame, width=8)
-        self.reps_entry.grid(row=0, column=7, padx=5)
-
-        ttk.Button(ex_frame, text="Добавить в таблицу", command=self.add_set_to_table).grid(row=0, column=8, padx=15)
-
+        # --- ТАБЛИЦА (остается без изменений) ---
         table_frame = ttk.Frame(self.frame_add)
         table_frame.pack(fill="both", expand=True, padx=20, pady=5)
-
         columns = ("exercise", "muscle", "weight", "sets_count", "reps") 
         self.tree_add = ttk.Treeview(table_frame, columns=columns, show="headings", height=8)
         self.tree_add.heading("exercise", text="Упражнение")
@@ -89,7 +107,7 @@ class FitTrackApp:
         self.tree_add.heading("reps", text="Повторов")
         
         self.tree_add.column("exercise", width=250)
-        self.tree_add.column("muscle", width=150, anchor="center") # Настройка ширины
+        self.tree_add.column("muscle", width=150, anchor="center")
         self.tree_add.column("weight", width=80, anchor="center")
         self.tree_add.column("sets_count", width=80, anchor="center")
         self.tree_add.column("reps", width=80, anchor="center")
@@ -102,13 +120,12 @@ class FitTrackApp:
 
         bottom_frame = ttk.Frame(self.frame_add)
         bottom_frame.pack(fill="x", padx=20, pady=15)
-
         ttk.Button(bottom_frame, text="Удалить выбранное", command=self.delete_set_from_table).pack(side="left")
         self.status_label = ttk.Label(bottom_frame, text="", foreground="green")
         self.status_label.pack(side="left", padx=20)
         ttk.Button(bottom_frame, text="СОХРАНИТЬ ВСЮ ТРЕНИРОВКУ", command=self.save_whole_workout).pack(side="right")
 
-    def add_set_to_table(self):
+    def add_strength_set(self):
         ex_name = self.exercise_combobox.get().strip()
         weight_str = self.weight_entry.get().strip()
         sets_str = self.sets_entry.get().strip()
@@ -120,7 +137,7 @@ class FitTrackApp:
             return
 
         # Проверяем наличие упражнения и получаем его группу мышц
-        is_success, muscle_group = WorkoutLogic.check_and_add_exercise_and_get_muscle(ex_name, self.root)
+        is_success, muscle_group = WorkoutLogic.check_and_add_exercise_and_get_muscle(ex_name, self.root, "Силовая")
         if not is_success:
             messagebox.showwarning("Отмена", "Без группы мышц нельзя добавить упражнение.")
             return
@@ -136,6 +153,79 @@ class FitTrackApp:
         self.sets_entry.delete(0, tk.END)
         self.reps_entry.delete(0, tk.END)
         self.weight_entry.focus()
+
+    def add_cardio_set(self):
+        ex_name = self.exercise_combobox.get().strip()
+        time_str = self.time_entry.get().strip()
+        cal_str = self.cal_entry.get().strip()
+        pulse_str = self.pulse_entry.get().strip()
+
+        if not ex_name or not time_str or not cal_str or not pulse_str:
+            messagebox.showwarning("Внимание", "Заполните все поля (Упражнение, Время, Калории, Пульс)!")
+            return
+
+        try:
+            time_val = int(time_str)
+            cal_val = int(cal_str)
+            pulse_val = int(pulse_str)
+            if time_val <= 0 or cal_val <= 0 or pulse_val <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Ошибка", "Время, калории и пульс должны быть целыми числами больше нуля!")
+            return
+
+        # Проверяем упражнение (кардио тоже может быть в справочнике)
+        is_success, muscle_group = WorkoutLogic.check_and_add_exercise_and_get_muscle(ex_name, self.root, "Кардио")
+        if not is_success:
+            return
+        
+        self.exercise_combobox['values'] = db.get_exercise_names()
+
+        # Для кардио записываем данные так, чтобы они влезли в нашу таблицу
+        # Вместо веса пишем время, вместо подходов - калории, вместо повторов - пульс
+        display_time = f"{time_val} мин"
+        display_cal = f"{cal_val} ккал"
+        display_pulse = f"{pulse_val} уд/мин"
+        
+        self.tree_add.insert("", "end", values=(ex_name, muscle_group, display_time, display_cal, display_pulse))
+
+        # Очищаем поля
+        self.exercise_combobox.set("")
+        self.time_entry.delete(0, tk.END)
+        self.cal_entry.delete(0, tk.END)
+        self.pulse_entry.delete(0, tk.END)
+        self.exercise_combobox.focus()
+
+    def add_stretch_set(self):
+        ex_name = self.exercise_combobox.get().strip()
+        time_str = self.time_entry.get().strip()
+
+        if not ex_name or not time_str:
+            messagebox.showwarning("Внимание", "Заполните Упражнение и Время!")
+            return
+
+        try:
+            time_val = int(time_str)
+            if time_val <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Ошибка", "Время должно быть целым числом больше нуля!")
+            return
+
+        is_success, muscle_group = WorkoutLogic.check_and_add_exercise_and_get_muscle(ex_name, self.root, "Растяжка")
+        if not is_success:
+            return
+        
+        self.exercise_combobox['values'] = db.get_exercise_names()
+
+        display_time = f"{time_val} мин"
+        
+        # Для растяжки вес и подходы не нужны, пишем прочерки
+        self.tree_add.insert("", "end", values=(ex_name, muscle_group, display_time, "-", "-"))
+
+        self.exercise_combobox.set("")
+        self.time_entry.delete(0, tk.END)
+        self.exercise_combobox.focus()
 
     def edit_set_in_table(self, event):
         selected = self.tree_add.selection()
@@ -168,31 +258,91 @@ class FitTrackApp:
 
         all_items = self.tree_add.get_children()
         if not all_items:
-            messagebox.showwarning("Внимание", "Добавьте хотя бы один подход!")
+            messagebox.showwarning("Внимание", "Добавьте хотя бы одно упражнение!")
             return
 
-        rows_data = []
+        exercises_dict = {}
+        total_calories = 0
+
         for item in all_items:
             values = self.tree_add.item(item)['values']
-            # values = (ex_name, muscle, weight, sets_count, reps) -> отрезаем muscle
-            rows_data.append((values[0], values[2], values[3], values[4]))
+            ex_name = str(values[0])
             
-        workout_doc = WorkoutLogic.prepare_workout_doc(rows_data, w_date, w_type, notes)
+            # Если упражнения еще нет в словаре, добавляем
+            if ex_name not in exercises_dict:
+                exercises_dict[ex_name] = {"name": ex_name, "sets": []}
 
+            # В зависимости от типа тренировки по-разному читаем данные из таблицы
+            if w_type == "Силовая":
+                # values = (ex_name, muscle, weight, sets_count, reps)
+                weight = None if values[2] == "Свой вес" else float(values[2])
+                sets_count = int(values[3])
+                reps = int(values[4])
+                
+                exercises_dict[ex_name]["sets"].append({
+                    "weight": weight, 
+                    "sets_count": sets_count, 
+                    "reps": reps
+                })
+            
+            elif w_type == "Кардио":
+                # values = (ex_name, muscle, time, calories, pulse)
+                time_val = int(str(values[2]).replace(" мин", ""))
+                cal_val = int(str(values[3]).replace(" ккал", ""))
+                pulse_val = int(str(values[4]).replace(" уд/мин", ""))
+                total_calories += cal_val
+                
+                exercises_dict[ex_name]["sets"].append({
+                    "time": time_val, 
+                    "calories": cal_val, 
+                    "pulse": pulse_val
+                })
+
+            else: # Растяжка и Другое
+                # values = (ex_name, muscle, time, "-", "-")
+                time_val = int(str(values[2]).replace(" мин", ""))
+                exercises_dict[ex_name]["sets"].append({
+                    "time": time_val
+                })
+
+        # Формируем итоговый документ для MongoDB
+        workout_doc = {
+            "date": w_date,
+            "type": w_type,
+            "exercises": list(exercises_dict.values()),
+            "notes": notes
+        }
+        
         db.add_workout(workout_doc)
 
-        if w_type not in db.get_workout_types():
-            db.add_workout_type(w_type)
-
-        self.type_combobox['values'] = db.get_workout_types()
-
+        # Очистка таблицы
         for item in all_items:
             self.tree_add.delete(item)
         
         self.status_label.config(text="Тренировка сохранена!", foreground="green")
         self.root.after(3000, lambda: self.status_label.config(text=""))
         
-        # АВТООБНОВЛЕНИЕ ИСТОРИИ ПОСЛЕ ДОБАВЛЕНИЯ
+        # Проверка целей (только для кардио)
+        if w_type == "Кардио":
+            profile = db.get_profile()
+            target = profile.get("target_calories", 0)
+            if target > 0:
+                if total_calories >= target:
+                    messagebox.showinfo("Цель достигнута!", f"Вы сожгли {total_calories} ккал.\nЦель {target} ккал ВЫПОЛНЕНА!")
+                else:
+                    messagebox.showwarning("Норма не выполнена", f"Вы сожгли {total_calories} ккал из {target}.\nОсталось: {target - total_calories} ккал.")
+        
+        # 1. Обновляем выпадающий список упражнений на вкладке добавления (чтобы появились новые)
+        self.exercise_combobox['values'] = db.get_exercise_names()
+        
+        # 2. Обновляем фильтр по группам мышц (чтобы появилась новая группа, например "Все тело")
+        exercises = db.get_exercises()
+        muscles = sorted(list(set(ex.get("muscle_group") for ex in exercises if ex.get("muscle_group"))))
+        if "Все тело" not in muscles:
+            muscles.append("Все тело")
+            muscles = sorted(muscles)
+        self.filter_muscle_combo['values'] = ["Все"] + muscles
+        # АВТООБНОВЛЕНИЕ ИСТОРИИ
         self.refresh_history()
 
     # ================= ВКЛАДКА ИСТОРИИ =================
@@ -284,6 +434,21 @@ class FitTrackApp:
         self.tree_details.bind("<Double-1>", self.edit_exercise_in_history)
 
     def refresh_history(self):
+        """Обновляет обе таблицы и фильтры"""
+        
+        # --- ОБНОВЛЯЕМ СПИСКИ ФИЛЬТРОВ ---
+        # 1. Обновляем типы тренировок
+        self.filter_type_combo['values'] = ["Все"] + ALLOWED_WORKOUT_TYPES
+        
+        # 2. Обновляем группы мышц
+        exercises = db.get_exercises()
+        muscles = sorted(list(set(ex.get("muscle_group") for ex in exercises if ex.get("muscle_group"))))
+        if "Все тело" not in muscles:
+            muscles.append("Все тело")
+            muscles = sorted(muscles)
+            
+        self.filter_muscle_combo['values'] = ["Все"] + muscles
+
         # Очищаем обе таблицы
         for i in self.tree_history.get_children():
             self.tree_history.delete(i)
@@ -332,11 +497,20 @@ class FitTrackApp:
                     muscle = ex_info.get("muscle_group", "Не указана") if ex_info else "Не указана"
 
                     for s in ex.get("sets", []):
-                        weight = s.get("weight", "?")
-                        if weight is None: weight = "Свой вес"
-                        sets_count = s.get("sets_count", "?") 
-                        reps = s.get("reps", "?")
-                        
+                        if w_type == "Силовая":
+                            weight = s.get("weight", "?")
+                            if weight is None: weight = "Свой вес"
+                            sets_count = s.get("sets_count", "?") 
+                            reps = s.get("reps", "?")
+                        elif w_type == "Кардио":
+                            weight = f"{s.get('time', '?')} мин"
+                            sets_count = f"{s.get('calories', '?')} ккал"
+                            reps = f"{s.get('pulse', '?')} уд/мин"
+                        else:
+                            weight = f"{s.get('time', '?')} мин"
+                            sets_count = "-"
+                            reps = "-"
+
                         self.tree_details.insert("", "end", values=(
                             str(w["_id"]), w_date, w_type, ex_name, muscle, weight, sets_count, reps
                         ))
@@ -456,6 +630,170 @@ class FitTrackApp:
 
         # Вызываем функцию рисования из charts.py
         draw_exercise_chart(self.chart_frame, dates, volumes, weights, ex_name)
+
+    def save_profile(self):
+        # Получаем данные из полей
+        name = self.prof_name.get().strip()
+        weight_str = self.prof_weight.get().strip()
+        cal_str = self.prof_cal.get().strip()
+        pulse_str = self.prof_pulse.get().strip()
+
+        # 1. Проверка на пустые поля
+        if not name:
+            messagebox.showwarning("Внимание", "Имя не может быть пустым!")
+            return
+            
+        if not weight_str or not cal_str or not pulse_str:
+            messagebox.showwarning("Внимание", "Все числовые поля должны быть заполнены!")
+            return
+
+        # 2. Проверка на корректность чисел
+        try:
+            weight = float(weight_str)
+            cal = int(cal_str)
+            pulse = int(pulse_str)
+            
+            if weight <= 0 or cal < 0 or pulse <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Ошибка", "Вес и пульс должны быть больше нуля, а калории — не отрицательными!\n(Используйте точку для дробных чисел, например 70.5)")
+            return
+
+        # 3. Проверка на изменения (сравниваем с тем, что сейчас в БД)
+        current_profile = db.get_profile()
+        
+        # Если всё совпадает — не сохраняем
+        if (current_profile.get("name") == name and 
+            current_profile.get("weight") == weight and 
+            current_profile.get("target_calories") == cal and 
+            current_profile.get("target_pulse") == pulse):
+            
+            messagebox.showinfo("Информация", "Данные профиля не изменились.")
+            return
+
+        # 4. Если всё ок и данные изменились — сохраняем
+        db.update_profile(name, weight, cal, pulse)
+        messagebox.showinfo("Успех", "Профиль успешно обновлен!")
+
+    def on_type_change(self, event):
+        """Вызывается при смене типа тренировки"""
+        w_type = self.type_combobox.get()
+        self.render_fields_for_type(w_type)
+
+    def render_fields_for_type(self, w_type):
+        """Отрисовывает нужные поля в зависимости от типа"""
+        # Очищаем старые поля
+        for widget in self.dynamic_frame.winfo_children():
+            widget.destroy()
+
+        ttk.Label(self.dynamic_frame, text="Упражнение:").grid(row=0, column=0, padx=5, pady=10)
+        self.exercise_combobox = ttk.Combobox(self.dynamic_frame, values=db.get_exercise_names(), width=25)
+        self.exercise_combobox.grid(row=0, column=1, padx=5, pady=10)
+
+        # В зависимости от типа создаем разные поля
+        if w_type == "Силовая":
+            ttk.Label(self.dynamic_frame, text="Вес (кг):").grid(row=0, column=2, padx=5)
+            self.weight_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.weight_entry.grid(row=0, column=3, padx=5)
+
+            ttk.Label(self.dynamic_frame, text="Подходы:").grid(row=0, column=4, padx=5)
+            self.sets_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.sets_entry.grid(row=0, column=5, padx=5)
+
+            ttk.Label(self.dynamic_frame, text="Повторы:").grid(row=0, column=6, padx=5)
+            self.reps_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.reps_entry.grid(row=0, column=7, padx=5)
+
+            ttk.Button(self.dynamic_frame, text="Добавить в таблицу", command=self.add_strength_set).grid(row=0, column=8, padx=15)
+
+        elif w_type == "Кардио":
+            ttk.Label(self.dynamic_frame, text="Время (мин):").grid(row=0, column=2, padx=5)
+            self.time_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.time_entry.grid(row=0, column=3, padx=5)
+
+            ttk.Label(self.dynamic_frame, text="Калории:").grid(row=0, column=4, padx=5)
+            self.cal_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.cal_entry.grid(row=0, column=5, padx=5)
+
+            ttk.Label(self.dynamic_frame, text="Пульс:").grid(row=0, column=6, padx=5)
+            self.pulse_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.pulse_entry.grid(row=0, column=7, padx=5)
+
+            ttk.Button(self.dynamic_frame, text="Добавить в таблицу", command=self.add_cardio_set).grid(row=0, column=8, padx=15)
+
+        else: # Растяжка и Другое
+            ttk.Label(self.dynamic_frame, text="Время (мин):").grid(row=0, column=2, padx=5)
+            self.time_entry = ttk.Entry(self.dynamic_frame, width=8)
+            self.time_entry.grid(row=0, column=3, padx=5)
+
+            ttk.Button(self.dynamic_frame, text="Добавить в таблицу", command=self.add_stretch_set).grid(row=0, column=8, padx=15)
+    
+    def check_unsaved_profile(self):
+        """Проверяет, есть ли несохраненные изменения в профиле. Возвращает True, если изменения есть."""
+        current = db.get_profile()
+        
+        # Получаем значения из полей
+        name = self.prof_name.get().strip()
+        weight_str = self.prof_weight.get().strip()
+        cal_str = self.prof_cal.get().strip()
+        pulse_str = self.prof_pulse.get().strip()
+
+        # Если поля пустые (пользователь стер всё) — это тоже изменение
+        if not name or not weight_str or not cal_str or not pulse_str:
+            return True
+
+        try:
+            weight = float(weight_str)
+            cal = int(cal_str)
+            pulse = int(pulse_str)
+        except ValueError:
+            return True # Если ввели мусор, это тоже "изменение", которое не сохранено
+
+        # Сравниваем
+        if (current.get("name") != name or 
+            current.get("weight") != weight or 
+            current.get("target_calories") != cal or 
+            current.get("target_pulse") != pulse):
+            return True # Есть изменения
+            
+        return False # Изменений нет
+
+    def on_tab_change(self, event):
+        """Вызывается при переключении вкладок"""
+        # Получаем индекс вкладки, на которую пытаемся перейти
+        selected_tab = self.notebook.index(self.notebook.select())
+        
+        # Если мы УХОДИМ с вкладки профиля (индекс 0) или просто переключились
+        # Проверяем несохраненные изменения
+        if self.check_unsaved_profile():
+            # Спрашиваем пользователя
+            answer = messagebox.askyesnocancel(
+                "Несохраненные изменения", 
+                "Вы изменили профиль, но не сохранили его.\n\nСохранить изменения?"
+            )
+            
+            if answer is True: # Да, сохранить
+                self.save_profile() # Вызов твоего метода сохранения
+            elif answer is None: # Отмена (вернуть на вкладку профиля)
+                self.notebook.select(0) # Возвращаемся на 0-ю вкладку
+                return
+            # Если False (Нет) — просто продолжаем, изменения потеряются
+
+    def on_closing(self):
+        """Вызывается при попытке закрыть окно"""
+        if self.check_unsaved_profile():
+            answer = messagebox.askyesnocancel(
+                "Выход", 
+                "Вы изменили профиль, но не сохранили его.\n\nСохранить перед выходом?"
+            )
+            if answer is True: # Сохранить и выйти
+                self.save_profile()
+                self.root.destroy()
+            elif answer is False: # Выйти без сохранения
+                self.root.destroy()
+            # Если None (Отмена) — ничего не делаем, окно остается открытым
+        else:
+            self.root.destroy()
 
 if __name__ == "__main__":
     root = tk.Tk()

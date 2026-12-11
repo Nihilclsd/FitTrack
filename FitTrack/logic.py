@@ -32,22 +32,25 @@ class WorkoutLogic:
         return True, weight_val, sets_val, reps_val, None
 
     @staticmethod
-    def check_and_add_exercise_and_get_muscle(ex_name, parent_window=None):
-        """Проверяет наличие упражнения, возвращает (успех, группа_мышц)"""
+    def check_and_add_exercise_and_get_muscle(ex_name, parent_window=None, w_type="Силовая"):
+        """Проверяет наличие упражнения. Если нет — спрашивает группу мышц (кроме кардио/растяжки)"""
         existing = db.get_exercise_by_name(ex_name)
         if not existing:
-            # Импортируем здесь, чтобы избежать циклической зависимости
-            from dialogs import MuscleGroupWindow
+            # Если это Кардио или Растяжка, не мучаем пользователя, ставим "Все тело"
+            if w_type in ["Кардио", "Растяжка", "Другое"]:
+                muscle = "Все тело"
+                db.add_exercise(ex_name, muscle)
+                return True, muscle
             
-            # Открываем наше кастомное окно
+            # Для силовых спрашиваем группу мышц
+            from dialogs import MuscleGroupWindow
             dialog = MuscleGroupWindow(parent_window, ex_name)
             if parent_window:
-                parent_window.wait_window(dialog.window) # Ждем, пока пользователь закроет окно
+                parent_window.wait_window(dialog.window)
             else:
-                dialog.window.wait_window() # Если parent не передан
+                dialog.window.wait_window()
             
             muscle = dialog.result
-            
             if not muscle:
                 return False, None
                 
