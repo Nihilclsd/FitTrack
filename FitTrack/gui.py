@@ -6,7 +6,6 @@ from db import db
 from bson.objectid import ObjectId
 from logic import WorkoutLogic
 from dialogs import EditSetWindow, EditWorkoutWindow  
-from charts import draw_exercise_chart 
 from logic import ALLOWED_WORKOUT_TYPES
 
 class FitTrackApp:
@@ -587,21 +586,57 @@ class FitTrackApp:
 
     # ================= ВКЛАДКА ГРАФИКОВ =================
     def setup_charts_tab(self):
-        # Панель управления
         control_frame = ttk.Frame(self.frame_charts)
         control_frame.pack(fill="x", padx=20, pady=10)
 
-        ttk.Label(control_frame, text="Выберите упражнение для графика:").pack(side="left", padx=5)
-        self.chart_exercise_combo = ttk.Combobox(control_frame, values=db.get_exercise_names(), width=30)
+        # Выбор упражнения
+        ttk.Label(control_frame, text="Упражнение:").pack(side="left", padx=5)
+        self.chart_exercise_combo = ttk.Combobox(control_frame, values=db.get_exercise_names(), width=25)
         self.chart_exercise_combo.pack(side="left", padx=5)
         
-        ttk.Button(control_frame, text="Построить график", command=self.draw_chart).pack(side="left", padx=15)
+        # Выбор типа графика
+        ttk.Label(control_frame, text="Тип графика:").pack(side="left", padx=15)
+        self.chart_type_var = tk.StringVar(value="Прогресс упражнения")
+        self.chart_type_combo = ttk.Combobox(
+            control_frame, 
+            textvariable=self.chart_type_var,
+            values=["Прогресс упражнения", "Круговая диаграмма (мышцы)"],
+            state="readonly",
+            width=25
+        )
+        self.chart_type_combo.pack(side="left", padx=5)
 
-        # Место для графика
+        ttk.Button(control_frame, text="Построить", command=self.draw_chart).pack(side="left", padx=15)
+
         self.chart_frame = ttk.Frame(self.frame_charts)
         self.chart_frame.pack(fill="both", expand=True, padx=20, pady=10)
 
     def draw_chart(self):
+        chart_type = self.chart_type_var.get()
+
+        # --- ВАРИАНТ 1: КРУГОВАЯ ДИАГРАММА ---
+        if chart_type == "Круговая диаграмма (мышцы)":
+            from charts import draw_muscle_pie_chart
+            workouts = db.get_all_workouts()
+            
+            muscle_counts = {}
+            for w in workouts:
+                for ex in w.get("exercises", []):
+                    ex_name = ex.get("name", "?")
+                    # Получаем группу мышц
+                    ex_info = db.get_exercise_by_name(ex_name)
+                    muscle = ex_info.get("muscle_group", "Не указана") if ex_info else "Не указана"
+                    
+                    # Считаем количество подходов
+                    for s in ex.get("sets", []):
+                        # Если есть sets_count (силовые), берем его, иначе 1 (для кардио/растяжки)
+                        count = s.get("sets_count", 1)
+                        muscle_counts[muscle] = muscle_counts.get(muscle, 0) + count
+            
+            draw_muscle_pie_chart(self.chart_frame, muscle_counts)
+            return
+
+        # --- ВАРИАНТ 2: ПРОГРЕСС УПРАЖНЕНИЯ ---
         ex_name = self.chart_exercise_combo.get().strip()
         if not ex_name:
             messagebox.showwarning("Внимание", "Выберите упражнение!")
@@ -610,26 +645,44 @@ class FitTrackApp:
         workouts = db.get_all_workouts()
         workouts = WorkoutLogic.sort_workouts_by_date(workouts)
 
-        dates = []
-        volumes = []
-        weights = []
+        dates, volumes, weights, calories, pulses = [], [], [], [], []
 
         for w in workouts:
             for ex in w.get("exercises", []):
                 if ex.get("name") == ex_name:
+                    # Определяем тип тренировки по первому подходу (или по самой тренировке)
+                    w_type = w.get("type")
+                    
                     for s in ex.get("sets", []):
-                        if s.get("weight") is None: continue
-                        
                         dates.append(w.get("date"))
-                        volumes.append(s.get("sets_count", 0) * s.get("reps", 0))
-                        weights.append(s.get("weight", 0))
+                        if w_type == "Силовая":
+                            # Для силовых берем вес и объем
+                            weight = s.get("weight", 0)
+                            if weight is None: weight = 0
+                            vol = s.get("sets_count", 0) * s.get("reps", 0)
+                            weights.append(weight)
+                            volumes.append(vol)
+                        elif w_type == "Кардио":
+                            # Для кардио берем калории и пульс
+                            calories.append(s.get("calories", 0))
+                            pulses.append(s.get("pulse", 0))
+                        else:
+                            # Для растяжки пока ничего не строим
+                            pass
 
         if not dates:
-            messagebox.showinfo("Нет данных", "Для этого упражнения нет записей с весом.")
+            messagebox.showinfo("Нет данных", "Для этого упражнения нет записей.")
             return
 
-        # Вызываем функцию рисования из charts.py
-        draw_exercise_chart(self.chart_frame, dates, volumes, weights, ex_name)
+        # Рисуем нужный график
+        if weights and volumes: # Если есть данные для силовых
+            from charts import draw_strength_chart
+            draw_strength_chart(self.chart_frame, dates, weights, volumes, ex_name)
+        elif calories and pulses: # Если есть данные для кардио
+            from charts import draw_cardio_chart
+            draw_cardio_chart(self.chart_frame, dates, calories, pulses, ex_name)
+        else:
+            messagebox.showinfo("Нет данных", "Для этого упражнения нет подходящих данных для графика.")
 
     def save_profile(self):
         # Получаем данные из полей
